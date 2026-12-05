@@ -182,6 +182,9 @@ def check_collections(page):
     page.locator("#photos-collection-delete").click()
     expect(page.get_by_role("heading", name="Portrait", exact=True)).to_be_visible()
     select_collection(page, "photos", "Unfiled")
+    # The chosen filter must survive the asynchronous folder deletion.
+    expect(page.locator("#photos-collection-filter").locator("option").filter(has_text="Holidays")).to_have_count(0)
+    expect(page.locator("#photos-collection-filter option:checked")).to_have_text("Unfiled")
     expect(page.locator("#gallery-count")).to_have_text("2 photos")
     page.locator("#my-cards-link").click()
     select_collection(page, "cards", "Holidays")
@@ -198,9 +201,13 @@ def check_collections(page):
 def check_gallery_links(page):
     expect(page.get_by_role("link", name="Public gallery", exact=True)).to_have_attribute("href",
         "https://stillroom-card-viewer.clearstork19.chatgpt.site/profile")
+    expect(page.get_by_role("link", name="Digital cards", exact=True)).to_have_attribute("href",
+        "https://stillroom-card-viewer.clearstork19.chatgpt.site/digital-cards")
+    expect(page.get_by_role("link", name="Personalize digital card for Original greeting")).to_have_count(0)
     page.get_by_role("link", name="View profile for Original greeting").click()
     expect(page.locator("#card-profile-frame")).to_be_visible()
     expect(page.locator("#profile-gallery")).to_be_hidden()
+    expect(page.locator("#profile-digital")).to_be_hidden()
     page.evaluate("""async () => {
         const cards = await storage("readonly", store => store.getAll(), "cards");
         const card = cards.find(entry => entry.name === "Original greeting");
@@ -211,7 +218,14 @@ def check_gallery_links(page):
     expect(page.locator("#profile-gallery")).to_be_visible()
     expect(page.locator("#profile-gallery")).to_have_attribute("href",
         "https://stillroom-card-viewer.clearstork19.chatgpt.site/profile#collections")
-    print("Public gallery settings and published-card contextual link passed.")
+    digital_url = "https://stillroom-card-viewer.clearstork19.chatgpt.site/digital-cards?card=" + "b" * 32
+    expect(page.locator("#profile-digital")).to_be_visible()
+    expect(page.locator("#profile-digital")).to_have_attribute("href", digital_url)
+    page.evaluate("location.hash = '#my-cards'")
+    expect(page.get_by_role("link", name="Personalize digital card for Original greeting")).to_have_attribute("href", digital_url)
+    expect(page.get_by_role("link", name="Personalize digital card for Party card")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+    print("Public gallery settings, digital card manager and published-card contextual links passed.")
 
 
 if __name__ == "__main__":
