@@ -195,6 +195,25 @@ def check_collections(page):
     print("Photo and card collections, moves, rename, reload, folder deletion with item retention, independent catalogues and mobile controls passed.")
 
 
+def check_gallery_links(page):
+    expect(page.get_by_role("link", name="Public gallery", exact=True)).to_have_attribute("href",
+        "https://stillroom-card-viewer.clearstork19.chatgpt.site/profile")
+    page.get_by_role("link", name="View profile for Original greeting").click()
+    expect(page.locator("#card-profile-frame")).to_be_visible()
+    expect(page.locator("#profile-gallery")).to_be_hidden()
+    page.evaluate("""async () => {
+        const cards = await storage("readonly", store => store.getAll(), "cards");
+        const card = cards.find(entry => entry.name === "Original greeting");
+        await rememberCardPublication(card, { url: publisherOrigin + "/c/" + "a".repeat(24) + "/" + "b".repeat(32),
+            protectedVideos: false, publishedEdit: card.updated });
+    }""")
+    page.reload()
+    expect(page.locator("#profile-gallery")).to_be_visible()
+    expect(page.locator("#profile-gallery")).to_have_attribute("href",
+        "https://stillroom-card-viewer.clearstork19.chatgpt.site/profile#collections")
+    print("Public gallery settings and published-card contextual link passed.")
+
+
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(ROOT)))
     thread = Thread(target=server.serve_forever, daemon=True)
@@ -211,6 +230,7 @@ if __name__ == "__main__":
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 check_templates(page, f"http://127.0.0.1:{server.server_port}/")
                 check_collections(page)
+                check_gallery_links(page)
                 assert not errors, errors
             finally:
                 browser.close()

@@ -572,7 +572,7 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
       <div><h1 id="my-cards-title">My Cards</h1><p>Editable cards saved in this browser.</p></div>
       <div class="card-print-actions">
         <a class="button" href="#card-templates">Templates</a>
-        <a class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile" target="_blank" rel="noopener">Published cards profile</a>
+        <a class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile" target="_blank" rel="noopener">Public gallery</a>
         <button id="print-selected-cards" class="button" type="button" disabled>Print selected</button>
         <button id="new-card" class="button primary"><span data-icon="plus"></span>New card</button>
       </div>
@@ -600,6 +600,7 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
   <main id="card-profile" class="profile-page" aria-label="Card profile" hidden>
     <div class="profile-actions">
       <a class="button" href="#my-cards">My Cards</a>
+      <a id="profile-gallery" class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile#collections" target="_blank" rel="noopener" hidden>Manage gallery</a>
       <button id="profile-edit" class="button">Edit card</button>
       <button id="profile-download" class="button primary"><span data-icon="download"></span>Download public page</button>
     </div>
@@ -1378,6 +1379,7 @@ async function loadCardProfile(rawId) {
   status.hidden = false;
   $("profile-edit").disabled = true;
   $("profile-download").disabled = true;
+  $("profile-gallery").hidden = true;
   try {
     const id = decodeURIComponent(rawId);
     const card = await storage("readonly", store => store.get(id), "cards");
@@ -1393,6 +1395,7 @@ async function loadCardProfile(rawId) {
     $("card-profile-frame").hidden = false;
     $("profile-edit").disabled = false;
     $("profile-download").disabled = false;
+    $("profile-gallery").hidden = !publicCardLink(card.publication?.url);
     status.hidden = true;
   } catch {
     if (run === cardLibraryRun) status.textContent = "This card profile could not be opened.";
