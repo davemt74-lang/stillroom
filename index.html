@@ -573,6 +573,7 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
       <div class="card-print-actions">
         <a class="button" href="#card-templates">Templates</a>
         <a class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile" target="_blank" rel="noopener">Public gallery</a>
+        <a class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/digital-cards" target="_blank" rel="noopener">Digital cards</a>
         <button id="print-selected-cards" class="button" type="button" disabled>Print selected</button>
         <button id="new-card" class="button primary"><span data-icon="plus"></span>New card</button>
       </div>
@@ -601,6 +602,7 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
     <div class="profile-actions">
       <a class="button" href="#my-cards">My Cards</a>
       <a id="profile-gallery" class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile#collections" target="_blank" rel="noopener" hidden>Manage gallery</a>
+      <a id="profile-digital" class="button" target="_blank" rel="noopener" hidden>Personalize digital card</a>
       <button id="profile-edit" class="button">Edit card</button>
       <button id="profile-download" class="button primary"><span data-icon="download"></span>Download public page</button>
     </div>
@@ -1207,8 +1209,9 @@ async function removeCollection(kind, folder) {
     await changeCollections(kind, (folders, store) => {
       if (folders.some(entry => entry.id === folder.id)) store.delete(folder.id);
     });
-    selectedCollections[kind] = "all";
-    route();
+    // Preserve a newer filter choice made while the delete was saving.
+    if (selectedCollections[kind] === folder.id) selectedCollections[kind] = "all";
+    if (!$(kind === "photos" ? "saved" : "my-cards").hidden) route();
     notify("Collection deleted");
   } catch { notify("Could not delete the collection.", true); }
 }
@@ -1380,6 +1383,8 @@ async function loadCardProfile(rawId) {
   $("profile-edit").disabled = true;
   $("profile-download").disabled = true;
   $("profile-gallery").hidden = true;
+  $("profile-digital").hidden = true;
+  $("profile-digital").removeAttribute("href");
   try {
     const id = decodeURIComponent(rawId);
     const card = await storage("readonly", store => store.get(id), "cards");
@@ -1396,6 +1401,11 @@ async function loadCardProfile(rawId) {
     $("profile-edit").disabled = false;
     $("profile-download").disabled = false;
     $("profile-gallery").hidden = !publicCardLink(card.publication?.url);
+    const digital = digitalCardLink(card.publication?.url);
+    if (digital) {
+      $("profile-digital").href = digital;
+      $("profile-digital").hidden = false;
+    }
     status.hidden = true;
   } catch {
     if (run === cardLibraryRun) status.textContent = "This card profile could not be opened.";
@@ -1495,6 +1505,13 @@ function publicCardLink(url) {
   } catch { return null; }
 }
 
+function digitalCardLink(url) {
+  const link = publicCardLink(url);
+  if (!link) return null;
+  const slug = new URL(link).pathname.split("/").pop();
+  return publisherOrigin + "/digital-cards?card=" + slug;
+}
+
 function rememberCardPublication(card, publication) {
   return storage("readwrite", store => {
     const read = store.get(card.id);
@@ -1560,6 +1577,14 @@ function attachPublishButtons(actions, card) {
   copy.setAttribute("aria-label", "Copy public link for " + card.name);
   copy.addEventListener("click", () => copyCardLink(url));
   actions.append(copy);
+  const digital = document.createElement("a");
+  digital.href = digitalCardLink(url);
+  digital.className = "button";
+  digital.textContent = "Digital card";
+  digital.setAttribute("aria-label", "Personalize digital card for " + card.name);
+  digital.target = "_blank";
+  digital.rel = "noopener";
+  actions.append(digital);
 }
 
 "use strict";
