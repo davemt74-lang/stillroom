@@ -62,7 +62,7 @@ svg { display: block; width: 19px; height: 19px; }
 .profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px; }
 #card-profile-frame { display: block; width: 100%; height: clamp(500px, 77vh, 790px); border: 0; }
 #profile-status { text-align: center; color: var(--muted); }
-#card-name { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
+#card-name, #template-name { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
 #card-link-value { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
 .my-card-preview img { padding: 10px; background: #eee7f1; }
 .my-card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -554,6 +554,7 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
     <div class="gallery-heading">
       <div><h1 id="my-cards-title">My Cards</h1><p>Editable cards saved in this browser.</p></div>
       <div class="card-print-actions">
+        <a class="button" href="#card-templates">Templates</a>
         <a class="button" href="https://stillroom-card-viewer.clearstork19.chatgpt.site/profile" target="_blank" rel="noopener">Published cards profile</a>
         <button id="print-selected-cards" class="button" type="button" disabled>Print selected</button>
         <button id="new-card" class="button primary"><span data-icon="plus"></span>New card</button>
@@ -561,6 +562,14 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
     </div>
     <div class="gallery-toolbar"><span id="my-cards-count"></span></div>
     <div id="my-cards-list" class="gallery"></div>
+  </main>
+  <main id="card-templates" class="saved-page" aria-labelledby="card-templates-title" hidden>
+    <div class="gallery-heading">
+      <div><h1 id="card-templates-title">Card templates</h1><p>Reusable designs with editable photos, text, and layouts.</p></div>
+      <div class="file-actions"><a class="button" href="#my-cards">My Cards</a></div>
+    </div>
+    <div class="gallery-toolbar"><span id="template-count" role="status"></span></div>
+    <div id="template-list" class="gallery"></div>
   </main>
   <main id="card-profile" class="profile-page" aria-label="Card profile" hidden>
     <div class="profile-actions">
@@ -599,6 +608,18 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
     <h2 id="card-link-title">Public card link</h2>
     <label class="form-field">Copy this link<input id="card-link-value" type="url" readonly></label>
     <form method="dialog" class="dialog-actions"><button class="button">Done</button></form>
+  </dialog>
+  <dialog id="template-dialog" aria-labelledby="template-dialog-title">
+    <form id="template-form">
+      <div class="dialog-heading"><h2 id="template-dialog-title">Save as template</h2></div>
+      <label class="form-field" for="template-name">Template name</label>
+      <input id="template-name" type="text" maxlength="100" autocomplete="off" required>
+      <p id="template-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="template-cancel" class="button" type="button">Cancel</button>
+        <button id="template-confirm" class="button primary" type="submit">Save template</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="text-dialog" aria-labelledby="text-title">
@@ -666,6 +687,7 @@ let cardRequestId = 0;
 let cardLibraryRun = 0;
 let cardPreviewUrls = [];
 let currentProfile = null;
+let templateRequest = null;
 
 function decodeBundle(id) {
   const encoded = $(id).textContent.trim();
@@ -715,14 +737,14 @@ async function storeCardSnapshot(message) {
   }
 }
 
-function openEditableCard(card) {
+function openEditableCard(card, asNew = false) {
   if (cardLoadRequest || cardSaveRequest) return;
-  if (card && card.id === activeCard?.id) {
+  if (card && !asNew && card.id === activeCard?.id) {
     location.hash = "#card-maker";
     return;
   }
   if (activeCardDirty && !confirm("Discard unsaved edits to the current card?")) return;
-  cardLoadRequest = { requestId: ++cardRequestId, card, sent: false };
+  cardLoadRequest = { requestId: ++cardRequestId, card, asNew, sent: false };
   syncCardProjectActions();
   if (location.hash === "#card-maker") deliverCardLoad();
   else location.hash = "#card-maker";
@@ -740,9 +762,9 @@ function finishCardLoad(message) {
   if (message.error) {
     notify(message.error, true);
   } else {
-    const { card } = cardLoadRequest;
-    activeCard = card ? { id: card.id, name: card.name } : null;
-    activeCardDirty = false;
+    const { card, asNew } = cardLoadRequest;
+    activeCard = card && !asNew ? { id: card.id, name: card.name } : null;
+    activeCardDirty = asNew;
     $("card-maker-size").value = message.size;
   }
   cardLoadRequest = null;
@@ -770,6 +792,7 @@ function clearCardRoute() {
   cardPreviewUrls.forEach(url => URL.revokeObjectURL(url));
   cardPreviewUrls = [];
   $("my-cards-list").replaceChildren();
+  $("template-list").replaceChildren();
   $("card-profile-frame").hidden = true;
   $("card-profile-frame").removeAttribute("srcdoc");
   currentProfile = null;
@@ -956,6 +979,12 @@ function savedCardTile(card) {
   edit.setAttribute("aria-label", "Edit " + card.name);
   edit.addEventListener("click", () => openEditableCard(card));
   actions.append(profile, edit);
+  const template = document.createElement("button");
+  template.className = "button";
+  template.textContent = "Save as template";
+  template.setAttribute("aria-label", "Save " + card.name + " as template");
+  template.addEventListener("click", () => nameTemplate(card, true));
+  actions.append(template);
   attachPublishButtons(actions, card);
   bottom.append(text, printCardChoice(card), actions);
   tile.append(picture, bottom);
@@ -984,6 +1013,135 @@ async function loadMyCards() {
     }
   } catch {
     if (run === cardLibraryRun) count.textContent = "The browser could not open My Cards.";
+  }
+}
+
+function nameTemplate(entry, create) {
+  if (templateRequest) return;
+  templateRequest = { entry, create, saving: false };
+  $("template-dialog-title").textContent = create ? "Save as template" : "Rename template";
+  $("template-confirm").textContent = create ? "Save template" : "Rename";
+  $("template-name").value = entry.name;
+  $("template-error").hidden = true;
+  $("template-dialog").showModal();
+  $("template-name").select();
+}
+
+async function saveTemplateName(event) {
+  event.preventDefault();
+  const request = templateRequest;
+  if (!request || request.saving) return;
+  const name = $("template-name").value.trim();
+  if (!name) {
+    $("template-error").textContent = "Enter a template name.";
+    $("template-error").hidden = false;
+    return;
+  }
+  request.saving = true;
+  $("template-confirm").disabled = $("template-cancel").disabled = true;
+  try {
+    const { entry, create } = request;
+    if (create) {
+      const template = { id: makeId(), name, design: entry.design, defaultView: entry.defaultView,
+        preview: entry.faces[entry.defaultView === "open" ? "left" : "front"], updated: Date.now() };
+      await storage("readwrite", store => store.put(template), "templates");
+    } else {
+      const existing = await storage("readwrite", store => {
+        const read = store.get(entry.id);
+        read.addEventListener("success", () => {
+          if (read.result) store.put({ ...read.result, name, updated: Date.now() });
+        });
+        return read;
+      }, "templates");
+      if (!existing) throw new Error("This template was removed.");
+    }
+    $("template-dialog").close();
+    if (location.hash === "#card-templates") route();
+    notify(create ? "Template saved" : "Template renamed");
+  } catch (error) {
+    $("template-error").textContent = error?.name === "QuotaExceededError" ? "Browser storage is full." :
+      error.message || "Could not save this template.";
+    $("template-error").hidden = false;
+  } finally {
+    request.saving = false;
+    $("template-confirm").disabled = $("template-cancel").disabled = false;
+  }
+}
+
+async function removeTemplate(template) {
+  if (!confirm(`Delete “${template.name}” from your templates?`)) return;
+  try {
+    await storage("readwrite", store => store.delete(template.id), "templates");
+    if (location.hash === "#card-templates") route();
+    notify("Template deleted");
+  } catch {
+    notify("Could not delete the template.", true);
+  }
+}
+
+function templateTile(template) {
+  const tile = document.createElement("article");
+  tile.className = "gallery-card";
+  const picture = document.createElement("div");
+  picture.className = "gallery-photo my-card-preview";
+  const image = document.createElement("img");
+  const url = URL.createObjectURL(template.preview);
+  cardPreviewUrls.push(url);
+  image.src = url;
+  image.alt = "";
+  image.loading = "lazy";
+  picture.append(image);
+  const bottom = document.createElement("div");
+  bottom.className = "card-bottom";
+  const text = document.createElement("div");
+  text.className = "card-text";
+  const title = document.createElement("h2");
+  title.textContent = template.name;
+  const size = document.createElement("p");
+  size.textContent = localCardSize(template.design.size);
+  text.append(title, size);
+  const actions = document.createElement("div");
+  actions.className = "my-card-actions";
+  for (const [label, action] of [
+    ["Use template", () => openEditableCard(template, true)],
+    ["Rename", () => nameTemplate(template, false)],
+    ["Delete", () => removeTemplate(template)]
+  ]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button" + (label === "Use template" ? " primary" : "");
+    button.textContent = label;
+    button.setAttribute("aria-label", label + " " + template.name);
+    button.addEventListener("click", action);
+    actions.append(button);
+  }
+  bottom.append(text, actions);
+  tile.append(picture, bottom);
+  return tile;
+}
+
+async function loadCardTemplates() {
+  const run = cardLibraryRun;
+  const count = $("template-count");
+  count.textContent = "Loading templates…";
+  try {
+    const templates = await storage("readonly", store => store.getAll(), "templates");
+    if (run !== cardLibraryRun) return;
+    templates.sort((a, b) => b.updated - a.updated);
+    count.textContent = templates.length + (templates.length === 1 ? " template" : " templates");
+    $("template-list").replaceChildren(...templates.map(templateTile));
+    if (!templates.length) {
+      const empty = document.createElement("div");
+      empty.className = "gallery-empty";
+      const title = document.createElement("h2");
+      title.textContent = "No templates yet";
+      const body = document.createElement("p");
+      body.textContent = "Choose Save as template on a saved card to reuse its design.";
+      empty.append(title, body);
+      $("template-list").append(empty);
+    }
+  } catch {
+    if (run === cardLibraryRun) count.textContent = "The browser could not open your templates.";
   }
 }
 
@@ -1025,6 +1183,12 @@ async function loadCardProfile(rawId) {
 
 function connectCardLibrary() {
   connectBatchPrinting();
+  $("template-form").addEventListener("submit", saveTemplateName);
+  $("template-cancel").addEventListener("click", () => $("template-dialog").close());
+  $("template-dialog").addEventListener("cancel", event => {
+    if (templateRequest?.saving) event.preventDefault();
+  });
+  $("template-dialog").addEventListener("close", () => { templateRequest = null; });
   $("save-card").addEventListener("click", () => {
     if (!cardMakerReady || cardLoadRequest || cardSaveRequest) return;
     $("card-name").value = activeCard?.name ?? "";
@@ -3151,13 +3315,13 @@ window.addEventListener("message", event => {
 
 function route() {
   const [section, key] = location.hash.slice(1).split("/");
-  const page = ["editor", "card-maker", "my-cards", "card-profile"].includes(section) ? section : "saved";
+  const page = ["editor", "card-maker", "my-cards", "card-profile", "card-templates"].includes(section) ? section : "saved";
   clearCardRoute();
-  for (const id of ["editor", "saved", "card-maker", "my-cards", "card-profile"]) {
+  for (const id of ["editor", "saved", "card-maker", "my-cards", "card-profile", "card-templates"]) {
     const current = id === page;
     $(id).hidden = !current;
     const link = $(id + "-link");
-    if (current || (id === "my-cards" && page === "card-profile")) link?.setAttribute("aria-current", "page");
+    if (current || (id === "my-cards" && ["card-profile", "card-templates"].includes(page))) link?.setAttribute("aria-current", "page");
     else link?.removeAttribute("aria-current");
   }
   $("save").hidden = page !== "editor";
@@ -3179,6 +3343,7 @@ function route() {
     }
     else if (page === "card-maker") openCardMaker();
     else if (page === "my-cards") loadMyCards();
+    else if (page === "card-templates") loadCardTemplates();
     else loadCardProfile(key ?? "");
   }
 }
