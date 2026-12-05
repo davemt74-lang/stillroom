@@ -62,7 +62,7 @@ svg { display: block; width: 19px; height: 19px; }
 .profile-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px; }
 #card-profile-frame { display: block; width: 100%; height: clamp(500px, 77vh, 790px); border: 0; }
 #profile-status { text-align: center; color: var(--muted); }
-#card-name, #template-name { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
+#card-name, #template-name, #collection-name { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
 #card-link-value { width: 100%; min-height: 40px; margin-top: 5px; padding: 7px 10px; }
 .my-card-preview img { padding: 10px; background: #eee7f1; }
 .my-card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -219,6 +219,14 @@ input[type="range"] { accent-color: var(--accent); }
 .gallery-heading h1 { margin: 0; font-size: clamp(30px, 4vw, 48px); font-weight: 750; letter-spacing: -.05em; }
 .gallery-heading p { margin: 6px 0 0; color: var(--muted); font-size: 16px; }
 .gallery-toolbar { margin-top: 28px; padding: 11px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.collection-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.collection-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; max-width: 100%; }
+.collection-filter { display: grid; gap: 3px; max-width: 100%; }
+.collection-filter select, .collection-move select { min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 7px; background: white; color: var(--ink); font: inherit; }
+.collection-filter select { width: min(200px, 100%); }
+.collection-move { display: flex; align-items: center; justify-content: space-between; gap: 7px; border-top: 1px solid var(--line); padding: 8px 11px; font-size: 13px; color: var(--muted); }
+.collection-move select { flex: 1; width: 0; }
+.collection-status { flex-basis: 100%; margin: 0; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr)); gap: 18px; }
 .gallery-card { min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .gallery-photo { width: 100%; display: block; border: 0; padding: 0; }
@@ -543,7 +551,16 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
         <button id="gallery-upload" class="button primary"><span data-icon="upload"></span> Upload image</button>
       </div>
     </div>
-    <div class="gallery-toolbar"><span id="gallery-count"></span></div>
+    <div class="gallery-toolbar collection-toolbar">
+      <span id="gallery-count"></span>
+      <div class="collection-actions">
+        <label class="collection-filter">Collection <select id="photos-collection-filter" aria-label="Photo collection"></select></label>
+        <button id="photos-collection-new" class="button" type="button">New collection</button>
+        <button id="photos-collection-rename" class="button" type="button" hidden>Rename collection</button>
+        <button id="photos-collection-delete" class="button" type="button" hidden>Delete collection</button>
+      </div>
+      <p id="photos-collection-status" class="collection-status" role="status" hidden></p>
+    </div>
     <div id="gallery" class="gallery"></div>
   </main>
 
@@ -560,7 +577,16 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
         <button id="new-card" class="button primary"><span data-icon="plus"></span>New card</button>
       </div>
     </div>
-    <div class="gallery-toolbar"><span id="my-cards-count"></span></div>
+    <div class="gallery-toolbar collection-toolbar">
+      <span id="my-cards-count"></span>
+      <div class="collection-actions">
+        <label class="collection-filter">Collection <select id="cards-collection-filter" aria-label="Card collection"></select></label>
+        <button id="cards-collection-new" class="button" type="button">New collection</button>
+        <button id="cards-collection-rename" class="button" type="button" hidden>Rename collection</button>
+        <button id="cards-collection-delete" class="button" type="button" hidden>Delete collection</button>
+      </div>
+      <p id="cards-collection-status" class="collection-status" role="status" hidden></p>
+    </div>
     <div id="my-cards-list" class="gallery"></div>
   </main>
   <main id="card-templates" class="saved-page" aria-labelledby="card-templates-title" hidden>
@@ -618,6 +644,18 @@ select { color: var(--ink); padding: 8px 28px 8px 9px; border: 1px solid var(--l
       <div class="dialog-actions">
         <button id="template-cancel" class="button" type="button">Cancel</button>
         <button id="template-confirm" class="button primary" type="submit">Save template</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="collection-dialog" aria-labelledby="collection-dialog-title">
+    <form id="collection-form">
+      <div class="dialog-heading"><h2 id="collection-dialog-title">New collection</h2></div>
+      <label class="form-field" for="collection-name">Collection name</label>
+      <input id="collection-name" type="text" maxlength="100" autocomplete="off" required>
+      <p id="collection-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="collection-cancel" class="button" type="button">Cancel</button>
+        <button id="collection-confirm" class="button primary" type="submit">Create collection</button>
       </div>
     </form>
   </dialog>
@@ -688,6 +726,9 @@ let cardLibraryRun = 0;
 let cardPreviewUrls = [];
 let currentProfile = null;
 let templateRequest = null;
+let collectionRequest = null;
+const selectedCollections = { photos: "all", cards: "all" };
+const currentCollections = { photos: [], cards: [] };
 
 function decodeBundle(id) {
   const encoded = $(id).textContent.trim();
@@ -723,11 +764,12 @@ async function storeCardSnapshot(message) {
     const card = { id, name, design: message.design, faces: message.faces, defaultView: message.defaultView,
       media: message.media, updated: Date.now() };
     await storeCardEdit(card);
+    const filed = activeCard?.id === id || await fileNewLibraryItem("cards", id);
     activeCard = { id, name };
     activeCardDirty = false;
     sendToCardMaker({ type: "stillroom:card-saved", revision: message.revision });
     $("save-card-dialog").close();
-    notify("Card saved to My Cards");
+    notify(filed ? "Card saved to My Cards" : "Card saved to My Cards. The collection was unavailable.");
   } catch (error) {
     showCardSaveError(error.name === "QuotaExceededError" ? "Browser storage is full. Free some space and try again." :
       error.message || "The card could not be saved in this browser.");
@@ -942,7 +984,7 @@ function printerPresetStorage(action, name, settings) {
 function batchPrintTemplate() { return decodeBundle("card-maker-source"); }
 function loadBatchPrintCard(id) { return storage("readonly", store => store.get(id), "cards"); }
 
-function savedCardTile(card) {
+function savedCardTile(card, folders, membership) {
   const tile = document.createElement("article");
   tile.className = "gallery-card";
   const picture = document.createElement("a");
@@ -988,6 +1030,8 @@ function savedCardTile(card) {
   attachPublishButtons(actions, card);
   bottom.append(text, printCardChoice(card), actions);
   tile.append(picture, bottom);
+  const move = collectionMoveControl("cards", card, folders, membership);
+  if (move) tile.append(move);
   return tile;
 }
 
@@ -996,24 +1040,198 @@ async function loadMyCards() {
   const count = $("my-cards-count");
   count.textContent = "Loading cards…";
   try {
-    const cards = await storage("readonly", store => store.getAll(), "cards");
+    const [allCards, folders] = await Promise.all([
+      storage("readonly", store => store.getAll(), "cards"), listCollections("cards").catch(() => null)
+    ]);
     if (run !== cardLibraryRun) return;
+    const { items: cards, membership } = filterCollection("cards", allCards, folders);
     cards.sort((a, b) => b.updated - a.updated);
     count.textContent = cards.length === 1 ? "1 card" : cards.length + " cards";
-    $("my-cards-list").replaceChildren(...cards.map(savedCardTile));
+    $("my-cards-list").replaceChildren(...cards.map(card => savedCardTile(card, folders, membership)));
     if (!cards.length) {
       const empty = document.createElement("div");
       empty.className = "gallery-empty";
       const title = document.createElement("h2");
-      title.textContent = "No saved cards yet";
+      title.textContent = selectedCollections.cards === "all" ? "No saved cards yet" : "No cards in this collection";
       const body = document.createElement("p");
-      body.textContent = "Design a card and choose Save card to add it here.";
+      body.textContent = selectedCollections.cards === "all" ? "Design a card and choose Save card to add it here." :
+        "Choose All cards and move saved cards into this collection.";
       empty.append(title, body);
       $("my-cards-list").append(empty);
     }
   } catch {
     if (run === cardLibraryRun) count.textContent = "The browser could not open My Cards.";
   }
+}
+
+const listCollections = kind => storage("readonly", store => store.getAll(), "collections")
+  .then(entries => entries.filter(entry => entry.kind === kind).sort((a, b) => a.name.localeCompare(b.name)));
+
+async function changeCollections(kind, change) {
+  let result, failure;
+  try {
+    await storage("readwrite", store => {
+      const read = store.getAll();
+      read.addEventListener("success", () => {
+        try { result = change(read.result.filter(entry => entry.kind === kind), store); }
+        catch (error) { failure = error; store.transaction.abort(); }
+      });
+      return read;
+    }, "collections");
+  } catch (error) { throw failure || error; }
+  return result;
+}
+
+function filterCollection(kind, items, folders) {
+  currentCollections[kind] = folders || [];
+  const selected = selectedCollections[kind];
+  if (!folders || (selected !== "all" && selected !== "unfiled" && !folders.some(folder => folder.id === selected))) {
+    selectedCollections[kind] = "all";
+  }
+  const filter = $(kind + "-collection-filter");
+  filter.replaceChildren(new Option(kind === "photos" ? "All photos" : "All cards", "all"),
+    new Option("Unfiled", "unfiled"), ...(folders || []).map(folder => new Option(folder.name, folder.id)));
+  filter.value = selectedCollections[kind];
+  filter.disabled = $(kind + "-collection-new").disabled = !folders;
+  const activeFolder = currentCollections[kind].find(folder => folder.id === filter.value);
+  $(kind + "-collection-rename").hidden = $(kind + "-collection-delete").hidden = !activeFolder;
+  const status = $(kind + "-collection-status");
+  status.textContent = folders ? (activeFolder ? "New saves go to " + activeFolder.name + "." : "") :
+    "Collections are unavailable in this browser.";
+  status.hidden = !status.textContent;
+  const membership = new Map();
+  for (const folder of folders || []) {
+    for (const id of folder.members) membership.set(id, folder.id);
+  }
+  const visible = items.filter(item => filter.value === "all" || (membership.get(item.id) || "unfiled") === filter.value);
+  return { items: visible, membership };
+}
+
+async function moveToCollection(kind, id, target) {
+  await changeCollections(kind, (folders, store) => {
+    if (target && !folders.some(folder => folder.id === target)) throw new Error("That collection was removed.");
+    for (const folder of folders) {
+      const members = folder.members.filter(member => member !== id);
+      if (folder.id === target) members.push(id);
+      if (members.length !== folder.members.length || members.some((member, index) => member !== folder.members[index])) {
+        store.put({ ...folder, members });
+      }
+    }
+  });
+}
+
+async function fileNewLibraryItem(kind, id) {
+  const folder = selectedCollections[kind];
+  if (folder === "all" || folder === "unfiled") return true;
+  try {
+    await moveToCollection(kind, id, folder);
+    return true;
+  } catch {
+    selectedCollections[kind] = "all";
+    return false;
+  }
+}
+
+function collectionMoveControl(kind, item, folders, membership) {
+  if (!folders?.length) return null;
+  const label = document.createElement("label");
+  label.className = "collection-move";
+  label.append("Collection");
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", "Move " + item.name + " to collection");
+  select.append(new Option("Unfiled", ""), ...folders.map(folder => new Option(folder.name, folder.id)));
+  select.value = membership.get(item.id) || "";
+  select.addEventListener("change", async () => {
+    select.disabled = true;
+    try {
+      await moveToCollection(kind, item.id, select.value);
+      notify("Collection updated");
+    } catch (error) { notify(error.message || "Could not move this item.", true); }
+    if (!$(kind === "photos" ? "saved" : "my-cards").hidden) route();
+  });
+  label.append(select);
+  return label;
+}
+
+function openCollectionDialog(kind, folder = null) {
+  if (collectionRequest) return;
+  collectionRequest = { kind, folder, saving: false };
+  $("collection-dialog-title").textContent = folder ? "Rename collection" : "New collection";
+  $("collection-confirm").textContent = folder ? "Rename collection" : "Create collection";
+  $("collection-name").value = folder?.name || "";
+  $("collection-error").hidden = true;
+  $("collection-dialog").showModal();
+  $("collection-name").select();
+}
+
+async function saveCollectionName(event) {
+  event.preventDefault();
+  const request = collectionRequest;
+  if (!request || request.saving) return;
+  const name = $("collection-name").value.trim();
+  if (!name) {
+    $("collection-error").textContent = "Enter a collection name.";
+    $("collection-error").hidden = false;
+    return;
+  }
+  request.saving = true;
+  $("collection-confirm").disabled = $("collection-cancel").disabled = true;
+  try {
+    const id = await changeCollections(request.kind, (folders, store) => {
+      const prior = folders.find(folder => folder.id === request.folder?.id);
+      if (request.folder && !prior) throw new Error("This collection was removed.");
+      if (folders.some(folder => folder.id !== prior?.id && folder.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error("A collection with that name already exists.");
+      }
+      const id = prior?.id || makeId();
+      store.put({ id, kind: request.kind, name, members: prior?.members || [] });
+      return id;
+    });
+    selectedCollections[request.kind] = id;
+    $("collection-dialog").close();
+    route();
+    notify(request.folder ? "Collection renamed" : "Collection created");
+  } catch (error) {
+    $("collection-error").textContent = error.message || "Could not save the collection.";
+    $("collection-error").hidden = false;
+  } finally {
+    request.saving = false;
+    $("collection-confirm").disabled = $("collection-cancel").disabled = false;
+  }
+}
+
+async function removeCollection(kind, folder) {
+  if (!folder || !confirm(`Delete “${folder.name}”? Its items will move to Unfiled.`)) return;
+  try {
+    await changeCollections(kind, (folders, store) => {
+      if (folders.some(entry => entry.id === folder.id)) store.delete(folder.id);
+    });
+    selectedCollections[kind] = "all";
+    route();
+    notify("Collection deleted");
+  } catch { notify("Could not delete the collection.", true); }
+}
+
+function connectCollections() {
+  for (const kind of ["photos", "cards"]) {
+    const selectedFolder = () => currentCollections[kind].find(folder => folder.id === selectedCollections[kind]);
+    $(kind + "-collection-filter").addEventListener("change", event => {
+      selectedCollections[kind] = event.target.value;
+      route();
+    });
+    $(kind + "-collection-new").addEventListener("click", () => openCollectionDialog(kind));
+    $(kind + "-collection-rename").addEventListener("click", () => {
+      const folder = selectedFolder();
+      if (folder) openCollectionDialog(kind, folder);
+    });
+    $(kind + "-collection-delete").addEventListener("click", () => removeCollection(kind, selectedFolder()));
+  }
+  $("collection-form").addEventListener("submit", saveCollectionName);
+  $("collection-cancel").addEventListener("click", () => $("collection-dialog").close());
+  $("collection-dialog").addEventListener("cancel", event => {
+    if (collectionRequest?.saving) event.preventDefault();
+  });
+  $("collection-dialog").addEventListener("close", () => { collectionRequest = null; });
 }
 
 function nameTemplate(entry, create) {
@@ -1183,6 +1401,7 @@ async function loadCardProfile(rawId) {
 
 function connectCardLibrary() {
   connectBatchPrinting();
+  connectCollections();
   $("template-form").addEventListener("submit", saveTemplateName);
   $("template-cancel").addEventListener("click", () => $("template-dialog").close());
   $("template-dialog").addEventListener("cancel", event => {
@@ -2999,11 +3218,13 @@ async function savePhoto() {
       id, name, image, preview, layers, width: source.width, height: source.height,
       updated: Date.now(), activeId: source.activeId, adjustments: source.adjustments
     });
+    const filed = id === state.photoId || await fileNewLibraryItem("photos", id);
     state.photoId = id;
     state.name = name;
     savedChange = source.change;
     $("photo-name").value = name;
-    notify(saveCopy ? "Copy saved to Saved Photos" : "Saved to Saved Photos");
+    const message = saveCopy ? "Copy saved to Saved Photos" : "Saved to Saved Photos";
+    notify(filed ? message : message + ". The collection was unavailable.");
     if (location.hash === "#saved") await loadGallery();
   } catch (error) {
     notify(error?.name === "QuotaExceededError" ? "Browser storage is full. Export an image or remove an older save." :
@@ -3105,6 +3326,7 @@ async function removeSavedPhoto(photo) {
   updateControls();
   try {
     await deletePhoto(photo.id);
+    await moveToCollection("photos", photo.id, "").catch(() => {});
     if (state.photoId === photo.id) {
       state.photoId = null;
       updateControls();
@@ -3119,7 +3341,7 @@ async function removeSavedPhoto(photo) {
   }
 }
 
-function galleryCard(photo) {
+function galleryCard(photo, folders, membership) {
   const card = document.createElement("article");
   card.className = "gallery-card";
   const preview = document.createElement("button");
@@ -3161,6 +3383,8 @@ function galleryCard(photo) {
   actions.append(exportButton, projectButton, trash);
   bottom.append(text, actions);
   card.append(preview, bottom);
+  const move = collectionMoveControl("photos", photo, folders, membership);
+  if (move) card.append(move);
   return card;
 }
 
@@ -3172,15 +3396,17 @@ function clearGalleryUrls() {
 async function loadGallery() {
   const version = ++galleryVersion;
   try {
-    const photos = await listPhotos();
+    const [allPhotos, folders] = await Promise.all([listPhotos(), listCollections("photos").catch(() => null)]);
     if (version !== galleryVersion || $("saved").hidden) return;
+    const { items: photos, membership } = filterCollection("photos", allPhotos, folders);
     clearGalleryUrls();
     $("gallery-count").textContent = `${photos.length} ${photos.length === 1 ? "photo" : "photos"}`;
     if (photos.length) {
       photos.sort((a, b) => b.updated - a.updated);
-      $("gallery").replaceChildren(...photos.map(galleryCard));
+      $("gallery").replaceChildren(...photos.map(photo => galleryCard(photo, folders, membership)));
     } else {
-      galleryMessage("No saved photos yet", "Upload an image to start editing. Your saves will appear here.");
+      if (selectedCollections.photos === "all") galleryMessage("No saved photos yet", "Upload an image to start editing. Your saves will appear here.");
+      else galleryMessage("No photos in this collection", "Choose All photos and move saved photos into this collection.");
     }
   } catch {
     if (version !== galleryVersion || $("saved").hidden) return;
